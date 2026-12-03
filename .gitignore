@@ -2,6 +2,8 @@
 *.app
 *.dmg
 *.pkg
+*.idsig
+AndroidCompanion/build/
 build_dmg_staging/
 temp.dmg
 AppIcon_Master.png

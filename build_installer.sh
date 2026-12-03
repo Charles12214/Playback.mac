@@ -15,7 +15,7 @@ if [ ! -d "$APP_BUNDLE" ]; then
     exit 1
 fi
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 DMG_NAME="Playback.mac-${VERSION}.dmg"
 PKG_NAME="Playback.mac-${VERSION}.pkg"
 VOL_NAME="Playback.mac"

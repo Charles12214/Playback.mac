@@ -1,18 +1,27 @@
 import AppKit
 
-/// Fetches album art and extracts two vivid accent colours from it.
+/// Fetches album art (local AppleScript or remote URL/Base64) and extracts two vivid accent colours.
 enum ArtworkService {
     typealias RGB = SIMD3<Double>
     static let neutral: (RGB, RGB) = (RGB(0.85, 0.85, 0.9), RGB(0.7, 0.72, 0.8))
 
     /// Call off the main thread (runs AppleScript / network).
-    static func palette(for source: MusicSource) async -> (RGB, RGB)? {
-        guard let img = await image(for: source) else { return nil }
+    static func palette(for track: TrackInfo) async -> (RGB, RGB)? {
+        guard let img = await image(for: track) else { return nil }
         return extract(from: img)
     }
 
-    private static func image(for source: MusicSource) async -> NSImage? {
-        switch source {
+    private static func image(for track: TrackInfo) async -> NSImage? {
+        if let embedded = track.artworkData, let img = NSImage(data: embedded) {
+            return img
+        }
+        if let url = track.artworkURL,
+           let (data, _) = try? await URLSession.shared.data(from: url),
+           let img = NSImage(data: data) {
+            return img
+        }
+
+        switch track.source {
         case .appleMusic:
             return await Task.detached { () -> NSImage? in
                 guard !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Music").isEmpty else { return nil }
@@ -33,6 +42,8 @@ enum ArtworkService {
             guard let s = urlString, let url = URL(string: s),
                   let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
             return NSImage(data: data)
+        case .spotifyConnect, .playbackLink:
+            return nil
         }
     }
 

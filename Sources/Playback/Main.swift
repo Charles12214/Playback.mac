@@ -28,7 +28,12 @@ struct PlaybackApp: App {
 
     var body: some Scene {
         MenuBarExtra("Playback", systemImage: "music.note.list") {
-            MenuContent(settings: delegate.settings, playback: delegate.playback, toggle: delegate.toggleHUD)
+            MenuContent(
+                settings: delegate.settings,
+                playback: delegate.playback,
+                toggle: delegate.toggleHUD,
+                openCrossDevice: delegate.openCrossDeviceSettings
+            )
         }
     }
 }
@@ -37,9 +42,14 @@ struct MenuContent: View {
     @ObservedObject var settings: HUDSettings
     @ObservedObject var playback: PlaybackManager
     let toggle: () -> Void
+    let openCrossDevice: () -> Void
 
     var body: some View {
         Button("Show / Hide Lyrics") { toggle() }.keyboardShortcut("l", modifiers: [.command, .shift])
+        if let t = playback.track {
+            Text("Source: \(t.source.displayName)" + (playback.lyricsSyncBadge.isEmpty ? "" : " • \(playback.lyricsSyncBadge)"))
+        }
+        Button("Pair Phone / Cross-Device…") { openCrossDevice() }
         Divider()
         Picker("Placement", selection: $settings.mode) {
             ForEach(HUDMode.allCases) { Text($0.rawValue).tag($0) }
@@ -60,8 +70,8 @@ struct MenuContent: View {
         Toggle("Hide (bracketed) backing vocals", isOn: $playback.hideBackingVocals)
         Divider()
         Menu("Lyrics for this song") {
-            Button("Use .lrc file…") { playback.importLyricsFromFile() }
-            Button("Use .lrc text from clipboard") { playback.importLyricsFromClipboard() }
+            Button("Use .lrc / .ttml file…") { playback.importLyricsFromFile() }
+            Button("Use .lrc / .ttml text from clipboard") { playback.importLyricsFromClipboard() }
             Button("Remove my custom lyrics") { playback.removeCustomLyrics() }.disabled(!playback.hasCustomLyrics)
             Button("Look up again") { playback.reloadLyrics() }
         }.disabled(playback.track == nil)
@@ -76,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let settings = HUDSettings()
     private var panel: NSPanel?
     private var host: NSHostingView<AnyView>?
+    private var crossDeviceWindow: NSWindow?
     private var bag = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -88,6 +99,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func toggleHUD() { (panel?.isVisible ?? false) ? panel?.orderOut(nil) : showHUD() }
+
+    func openCrossDeviceSettings() {
+        playback.playbackLink.refreshAddresses()
+        if crossDeviceWindow == nil {
+            let view = CrossDeviceSettingsView(pm: playback)
+            let w = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 440, height: 510),
+                styleMask: [.titled, .closable, .miniaturizable],
+                backing: .buffered,
+                defer: false
+            )
+            w.title = "Playback.mac — Pair Phone"
+            w.isReleasedWhenClosed = false
+            w.center()
+            w.contentView = NSHostingView(rootView: view)
+            crossDeviceWindow = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        crossDeviceWindow?.makeKeyAndOrderFront(nil)
+    }
 
     private func showHUD() {
         if panel == nil { buildPanel() }
@@ -105,8 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         p.isMovableByWindowBackground = false // Controlled via drag handle so playhead scrubs cleanly
         p.isReleasedWhenClosed = false
         panel = p
-        
-        // Listen to window move to persist position locally
+
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: p, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let p = self.panel else { return }
@@ -126,7 +156,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             p.contentView = h
             host = h
         }
-        // Resize and restore saved position for the active mode
         let size = NSSize(width: spec.width, height: spec.height)
         let key = settings.mode == .desktop ? "desktopOrigin" : "floatingOrigin"
         if let saved = UserDefaults.standard.string(forKey: key) {
@@ -147,7 +176,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             p.level = .floating
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         case .desktop:
-            // Above desktop icons, below every app window — a true desktop widget.
             p.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
             p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         }
